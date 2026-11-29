@@ -144,3 +144,12 @@ def test_force_pattern_bypasses_quiet_hours(monkeypatch):
     assert hb._held_by_quiet_hours(("Rally en bonos", "nada"), "t")
     monkeypatch.setenv("DUCKCLAW_PUSH_FORCE_PATTERN", r"drones?.*refiner")
     assert not hb._held_by_quiet_hours(("4 drones sobre la refinería", "x"), "t")
+
+
+def test_long_verdict_keeps_its_target_and_repeat_is_caught():
+    v = "Region B orders the evacuation of port X; group A threatens every port of region B → svc-a (radar)"
+    title, _ = hb._loop_push_parts(_body(f"Veredicto: {v}\n\nDetalle."))
+    assert len(title) <= 80 and title.endswith("→ svc-a (radar)")
+    recent = ["29-Nov 11:58 UTC · Group A threatens the ports of region B → svc-a (radar)"]
+    now = hb.calendar.timegm(hb.time.strptime("2026 29-Nov 16:34 UTC", "%Y %d-%b %H:%M UTC"))
+    assert hb._repeats(title, recent, now)

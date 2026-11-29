@@ -315,6 +315,17 @@ def _forced_push_line(text: str, clean: Any) -> str:
 _FORCED_TITLE = "Alerta forzada (el barrido dijo sin novedades)"
 
 
+def _cut_title(verdict: str, n: int = 80) -> str:
+    """Shorten the head, keep "→ target": a plain [:80] cut the target to "→ svc (r", so _repeats saw
+    another target and the same story went out twice (29-nov)."""
+    if len(verdict) <= n:
+        return verdict
+    head, arrow, target = verdict.partition("→")
+    if not arrow or len(target) > n // 2:
+        return verdict[:n]
+    return head[: n - len(target) - 3].rstrip() + "… →" + target
+
+
 def _loop_push_parts(raw_body: Any) -> tuple[str, str] | None:
     """(title, body) for the loop push, or None when the tick has nothing to report.
 
@@ -347,7 +358,7 @@ def _loop_push_parts(raw_body: Any) -> tuple[str, str] | None:
         if _broken(verdict):
             # A chunk lost upstream ("WTI cie) pese a…"): don't put the broken line on the watch.
             verdict = "DuckClaw · aviso"
-        return verdict[:80], rest if len(rest) <= 140 else rest[:139] + "…"
+        return _cut_title(verdict), rest if len(rest) <= 140 else rest[:139] + "…"
     body = clean(text) or "Ciclo proactivo ejecutado."
     # No verdict line but the opening says nothing happened ("Tick cerrado sin novedades"): a
     # generic "DuckClaw · ciclo /aware" push woke the watch for nothing on 20-Oct.

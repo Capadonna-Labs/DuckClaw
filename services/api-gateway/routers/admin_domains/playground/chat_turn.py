@@ -600,7 +600,7 @@ def _playground_push_parts(reply: str, wid: str) -> tuple[str, str]:
 
 
 async def _suggestion_selected_prefix(redis_client: Any, chat_id: str, incoming_message: str) -> str:
-    """"Opción N seleccionada" si ``incoming_message`` matchea una sugerencia cacheada.
+    """"Elegiste la opción N" si ``incoming_message`` matchea una sugerencia cacheada.
 
     Cubre tanto un tap del chip en la UI como un POST a /chat/suggestions/select —
     ninguno de los dos le avisa explícitamente a este helper "vino de una sugerencia",
@@ -616,7 +616,7 @@ async def _suggestion_selected_prefix(redis_client: Any, chat_id: str, incoming_
         suggestions = (cached or {}).get("suggestions") or []
         for i, text in enumerate(suggestions):
             if str(text or "").strip().casefold() == needle:
-                return f"Opción {i + 1} seleccionada automáticamente.\n"
+                return f"Elegiste la opción {i + 1}.\n"   # the person sent it; "automáticamente" read as a timeout default (30-nov)
     except Exception:
         _log.debug("suggestion-selection check skipped", exc_info=True)
     return ""

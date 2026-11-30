@@ -77,7 +77,7 @@ def test_suggestion_selected_prefix_matches_cached_option() -> None:
         await _cache_suggestions(redis, "chat-1", "tenant-a", ["Sí, documentalo", "No por ahora", "Priorízalo"])
         return await _suggestion_selected_prefix(redis, "chat-1", "  no por ahora  ")
 
-    assert asyncio.run(_run()) == "Opción 2 seleccionada automáticamente.\n"
+    assert asyncio.run(_run()) == "Elegiste la opción 2.\n"
 
 
 def test_suggestion_selected_prefix_empty_when_no_match() -> None:

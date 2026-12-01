@@ -91,6 +91,51 @@ def _apply_upsert_agent_config_entries(conn: Any, payload: dict) -> None:
         )
 
 
+def patch_wall_json(raw: str | None, *, remove=(), add=(), last_fire: dict | None = None) -> str:
+    """The clock-schedule list ``raw`` (JSON) with ``remove`` ids dropped, ``last_fire`` {id: epoch} stamped and ``add``
+    items appended ('' when empty). Ids follow load_wall_items: an item without one gets the first free c<n>, in order;
+    an added id already taken moves to the next free one."""
+    try:
+        data = json.loads(raw) if (raw or "").strip() else []
+    except ValueError:
+        data = []
+    items = [dict(i) for i in (data if isinstance(data, list) else [data]) if isinstance(i, dict) and i.get("kind")]
+    used: set[str] = {str(i["id"]) for i in items if i.get("id")}
+
+    def free() -> str:
+        n = 1
+        while f"c{n}" in used:
+            n += 1
+        used.add(f"c{n}")
+        return f"c{n}"
+
+    for i in items:
+        i["id"] = str(i.get("id") or free())
+    drop, stamp = {str(x) for x in remove}, {str(k): float(v) for k, v in (last_fire or {}).items()}
+    out = [{**i, "last_fire": stamp[i["id"]]} if i["id"] in stamp else i for i in items if i["id"] not in drop]
+    used = {i["id"] for i in out}
+    for new in add:
+        new = dict(new)
+        new["id"] = str(new.get("id")) if new.get("id") and str(new.get("id")) not in used else free()
+        used.add(new["id"])
+        out.append(new)
+    return json.dumps(out, ensure_ascii=False) if out else ""
+
+
+def _apply_patch_cron_wall(conn: Any, payload: dict) -> None:
+    key = str(payload.get("key") or "").strip()[:128]
+    if not key:
+        raise ValueError("key required")
+    _ensure_agent_config_table(conn)
+    row = _exec_fetchone(conn, "SELECT value FROM agent_config WHERE key = ?", [key])
+    value = patch_wall_json(row[0] if row else "", remove=payload.get("remove") or [], add=payload.get("add") or [],
+                            last_fire=payload.get("last_fire") or {})
+    conn.execute(
+        "INSERT INTO agent_config (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+        [key, value[:16384]],
+    )
+
+
 def _apply_delete_agent_config_entries(conn: Any, payload: dict) -> None:
     raw_keys = payload.get("keys") or []
     if not isinstance(raw_keys, list) or not raw_keys:
@@ -197,6 +242,7 @@ from duckclaw.write_handlers.registry import register_handler
 register_handler("upsert_runtime_setting", _apply_upsert_runtime_setting)
 register_handler("upsert_agent_config_entries", _apply_upsert_agent_config_entries)
 register_handler("delete_agent_config_entries", _apply_delete_agent_config_entries)
+register_handler("patch_cron_wall", _apply_patch_cron_wall)
 register_handler("forget_chat_state", _apply_forget_chat_state)
 register_handler("append_task_audit", _apply_append_task_audit)
 

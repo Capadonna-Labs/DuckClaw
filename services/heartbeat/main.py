@@ -29,12 +29,11 @@ import redis.asyncio as redis
 from duckclaw import DuckClaw
 from duckclaw.duckdb_read_compat import duckclaw_open_for_read_scan
 from duckclaw.db_write_queue import enqueue_typed_command, poll_task_status_sync
-from duckclaw.write_commands import UpsertAgentConfigEntriesCommand
+from duckclaw.write_commands import PatchCronWallCommand, UpsertAgentConfigEntriesCommand
 from duckclaw.homeostasis import BeliefRegistry, HomeostasisManager
 from duckclaw.gateway_db import get_gateway_db_path, iter_goals_ticker_duckdb_paths
 from duckclaw.runtime.scheduling.cron_wall_schedule import (
     default_cron_wall_tz,
-    dump_wall_items,
     is_goals_review_item,
     load_wall_items,
     wall_once_expired,
@@ -131,8 +130,10 @@ def _enqueue_chat_state_write_sync(
     chat_id: Any,
     tenant_id: str,
     key: str,
-    value: str,
+    value: str | None = None,
+    patch: dict | None = None,
 ) -> None:
+    """Upsert one chat_state ``key`` = ``value``, or apply ``patch`` (remove / last_fire) to the clock-cron list ``key``."""
     try:
         target_db_path = str(Path(db_path).expanduser().resolve())
     except OSError:
@@ -140,10 +141,11 @@ def _enqueue_chat_state_write_sync(
 
     ck = _agent_config_chat_key(chat_id, key)[:128]
     chat_actor = f"chat:{str(chat_id or 'default').strip() or 'default'}"
-    command = UpsertAgentConfigEntriesCommand(
-        tenant_id=str(tenant_id or "default").strip() or "default",
-        actor_email=chat_actor,
-        entries={ck: str(value)[:16384]},
+    tid = str(tenant_id or "default").strip() or "default"
+    command = (
+        PatchCronWallCommand(tenant_id=tid, actor_email=chat_actor, key=ck, **patch)
+        if patch is not None
+        else UpsertAgentConfigEntriesCommand(tenant_id=tid, actor_email=chat_actor, entries={ck: str(value)[:16384]})
     )
     task_id = enqueue_typed_command(
         command,
@@ -167,7 +169,8 @@ async def _enqueue_chat_state_write(
     chat_id: Any,
     tenant_id: str,
     key: str,
-    value: str,
+    value: str | None = None,
+    patch: dict | None = None,
 ) -> None:
     await asyncio.to_thread(
         _enqueue_chat_state_write_sync,
@@ -176,6 +179,7 @@ async def _enqueue_chat_state_write(
         tenant_id=tenant_id,
         key=key,
         value=value,
+        patch=patch,
     )
 
 
@@ -1062,7 +1066,8 @@ async def _run_wall_items_for_chat(
     """Fire every due clock schedule of one chat (several per chat since multi-cron).
 
     Each item keeps its own ``last_fire``; legacy single specs fall back to the shared
-    goals_proactive_last_fire key. The list is written back once if anything changed.
+    goals_proactive_last_fire key. Changes go to the writer as a patch (ids to drop, last_fire per id), never as
+    the whole list: ``items`` was read before the turn and rewriting it undid a /crons --rm made meanwhile (1-dic).
     """
     with duckclaw_open_for_read_scan(db_path) as db:
         try:
@@ -1086,33 +1091,30 @@ async def _run_wall_items_for_chat(
     except ValueError:
         legacy_last = 0.0
 
-    kept: List[Dict[str, Any]] = []
-    changed = False
+    drop: List[str] = []
+    fired: Dict[str, float] = {}
     for item in items:
         prompt = str(item.get("prompt") or "").strip()
         is_review = is_goals_review_item(item)
         if wall_once_expired(item, now):
-            changed = True  # one-shot slot already passed: drop it
+            drop.append(str(item.get("id")))  # one-shot slot already passed: drop it
             continue
         if is_review and ds > 0:
-            kept.append(item)  # the interval review (--delta) owns /goals reviews
-            continue
+            continue  # the interval review (--delta) owns /goals reviews
         if is_review and not goals and not goals_wall_trigger:
             logger.info("goals_proactive_wall: chat=%s sin goals; quitando revisión por reloj", chat_id)
-            changed = True
+            drop.append(str(item.get("id")))
             continue
         if not worker_id or worker_id.lower() == "manager" or not tenant_id:
             logger.debug(
                 "goals_proactive_wall: omitiendo chat=%s (worker_id=%r tenant_id=%r)", chat_id, worker_id, tenant_id
             )
-            kept.append(item)
             continue
         try:
             last_fire = float(item.get("last_fire") or 0.0) or legacy_last
         except (TypeError, ValueError):
             last_fire = legacy_last
         if not wall_schedule_should_fire(now, item, last_fire, wall_poll):
-            kept.append(item)
             continue
 
         message = (
@@ -1136,9 +1138,10 @@ async def _run_wall_items_for_chat(
             payload["user_incoming"] = f"[Cron] {prompt}"
         # The slot counts as run once posted (a failed run is not retried: it would re-fire every
         # poll of this minute). The turn runs in the background, queued behind any running one.
-        changed = True
         if str(item.get("kind") or "").strip().lower() != "once":
-            kept.append({**item, "last_fire": now})
+            fired[str(item.get("id"))] = now
+        else:
+            drop.append(str(item.get("id")))
         await _spawn_proactive(
             chat_id,
             _deliver_wall_cron_turn(
@@ -1148,14 +1151,14 @@ async def _run_wall_items_for_chat(
             after_running=True,
         )
 
-    if changed:
+    if drop or fired:
         try:
             await _enqueue_chat_state_write(
                 db_path=db_path,
                 chat_id=chat_id,
                 tenant_id=tenant_id or "default",
                 key=_GOALS_CRON_WALL_KEY,
-                value=dump_wall_items(kept),
+                patch={"remove": drop, "last_fire": fired},
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("goals_proactive_wall: no se pudo guardar la lista chat=%s: %s", chat_id, exc)

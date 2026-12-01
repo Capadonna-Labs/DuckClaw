@@ -6,6 +6,7 @@ import pytest
 
 from duckclaw.commands import repeat_loop as rl
 from duckclaw.runtime.scheduling.cron_wall_schedule import wall_schedule_should_fire
+from duckclaw.write_handlers.runtime import patch_wall_json
 
 
 @pytest.fixture
@@ -17,8 +18,13 @@ def store(monkeypatch):
         state.update(entries)
         return True, ""
 
+    def patch(db, chat, tenant_id="default", remove=(), add=()):
+        state["goals_cron_wall"] = patch_wall_json(state.get("goals_cron_wall"), remove=remove, add=add)
+        return True, ""
+
     monkeypatch.setattr(rl, "_set_chat_state_entries", set_entries)
-    monkeypatch.setattr(rl, "_save_wall_items", lambda db, chat, items, tenant_id="default": state.update(goals_cron_wall=json.dumps(items)) or "")
+    monkeypatch.setattr(rl, "_patch_wall", patch)
+    monkeypatch.setattr(rl, "_remove_wall_items", lambda db, chat, items, drop, tenant_id="default": patch(db, chat, remove=drop))
     return state
 
 

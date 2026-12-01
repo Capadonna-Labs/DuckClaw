@@ -18,14 +18,14 @@ from duckclaw.commands.chat_state import (
     set_chat_state,
 )
 from duckclaw.runtime.scheduling.cron_wall_schedule import (
-    dump_wall_items,
     format_cron_wall_human,
     is_goals_review_item,
     load_wall_items,
     next_wall_item_id,
     parse_cron_wall_tokens,
 )
-from duckclaw.write_commands import UpsertAgentConfigEntriesCommand
+from duckclaw.write_commands import PatchCronWallCommand, UpsertAgentConfigEntriesCommand
+from duckclaw.write_handlers.runtime import patch_wall_json
 
 # Revisión proactiva /crons --delta (agent_config; claves internas goals_* sin cambiar)
 _GOALS_DELTA_SECONDS_KEY = "goals_delta_seconds"
@@ -63,14 +63,34 @@ def _normalize_cron_rm_id(token: str) -> Optional[str]:
     return None
 
 
-def _save_wall_items(db: Any, chat_id: Any, items: list[dict[str, Any]], *, tenant_id: str) -> str:
-    """Persist the chat's clock-schedule list ('' clears it). Returns an error or ''."""
-    if not items:
-        return clear_goals_cron_wall_storage(db, chat_id, tenant_id=tenant_id)
-    ok, err = _set_chat_state_entries(
-        db, chat_id, {_GOALS_CRON_WALL_KEY: dump_wall_items(items)}, tenant_id=tenant_id
+def _patch_wall(
+    db: Any, chat_id: Any, *, tenant_id: str, remove: Any = (), add: Any = ()
+) -> tuple[bool, str]:
+    """Edit the chat's clock-schedule list inside the writer (drop ids, append items), never as a whole-list
+    write from a read that may be stale: a queued --rm is not visible yet to the next command's read."""
+    if not bool(getattr(db, "_read_only", False)):
+        raw = get_chat_state(db, chat_id, _GOALS_CRON_WALL_KEY)
+        set_chat_state(db, chat_id, _GOALS_CRON_WALL_KEY, patch_wall_json(raw, remove=remove, add=add))
+        return True, ""
+    command = PatchCronWallCommand(
+        tenant_id=str(tenant_id or "default").strip() or "default",
+        actor_email=f"chat:{str(chat_id or 'default').strip() or 'default'}",
+        key=_chat_key(chat_id, _GOALS_CRON_WALL_KEY)[:128],
+        remove=[str(x) for x in remove],
+        add=list(add),
     )
-    return "" if ok else (err or "no se pudo guardar")
+    return _enqueue_vault_command(db, chat_id, command)
+
+
+def _remove_wall_items(
+    db: Any, chat_id: Any, items: list[dict[str, Any]], drop: Any, *, tenant_id: str
+) -> tuple[bool, str]:
+    """Drop ``drop`` ids from the list ``items`` was read from; removing the last one clears the key in every vault."""
+    drop = {str(x) for x in drop}
+    if not {str(i.get("id")) for i in items} - drop:
+        err = clear_goals_cron_wall_storage(db, chat_id, tenant_id=tenant_id)
+        return not err, err
+    return _patch_wall(db, chat_id, tenant_id=tenant_id, remove=sorted(drop))
 
 
 def _extract_crons_delta_options(toks: list[str]) -> tuple[list[str], dict[str, Any], Optional[str]]:
@@ -340,6 +360,17 @@ def _set_chat_state_entries(
             set_chat_state(db, chat_id, suffix, str(value))
         return True, ""
 
+    chat_actor = actor_email or f"chat:{str(chat_id or 'default').strip() or 'default'}"
+    command = UpsertAgentConfigEntriesCommand(
+        tenant_id=str(tenant_id or "default").strip() or "default",
+        actor_email=chat_actor,
+        entries=entries,
+    )
+    return _enqueue_vault_command(db, chat_id, command)
+
+
+def _enqueue_vault_command(db: Any, chat_id: Any, command: Any) -> tuple[bool, str]:
+    """Send a typed command for the vault ``db`` reads to the singleton writer: ``(ok, note)``."""
     raw_path = str(getattr(db, "_path", "") or "").strip()
     if not raw_path or raw_path == ":memory:":
         return False, "Ruta de bóveda no resuelta"
@@ -347,13 +378,6 @@ def _set_chat_state_entries(
         target_db_path = str(Path(raw_path).expanduser().resolve())
     except OSError:
         target_db_path = raw_path
-
-    chat_actor = actor_email or f"chat:{str(chat_id or 'default').strip() or 'default'}"
-    command = UpsertAgentConfigEntriesCommand(
-        tenant_id=str(tenant_id or "default").strip() or "default",
-        actor_email=chat_actor,
-        entries=entries,
-    )
     released_ro, resume = _release_ro_handle_for_writer(db)
     try:
         return enqueue_write_and_resolve(
@@ -654,9 +678,9 @@ def execute_crons_schedule(
             return "Intervalo de revisión desactivado (/crons --delta off). Horario de reloj (--timestamp) no se modifica."
         # The interval review replaces the clock review only; prompt crons stay.
         _items = load_wall_items(get_chat_state(db, chat_id, _GOALS_CRON_WALL_KEY))
-        _kept = [i for i in _items if not is_goals_review_item(i)]
-        persist_err = _save_wall_items(db, chat_id, _kept, tenant_id=tid) if len(_kept) != len(_items) else ""
-        if persist_err:
+        _review = [i["id"] for i in _items if is_goals_review_item(i)]
+        ok, persist_err = _remove_wall_items(db, chat_id, _items, _review, tenant_id=tid) if _review else (True, "")
+        if not ok:
             return f"No se pudo guardar: {persist_err}"
         from duckclaw.homeostasis.goals_alignment import (
             normalize_jitter_ratio,
@@ -722,13 +746,20 @@ def execute_crons_schedule(
             toks = (" " + raw)[: pm.start()].split()
             if not prompt:
                 return 'Falta el texto de --prompt (p. ej. --prompt "/weekly_digest").'
+        tz_name = None
+        if "--tz" in toks:   # before --prompt: everything after --prompt is the prompt
+            k = toks.index("--tz")
+            tz_name = toks[k + 1] if k + 1 < len(toks) else ""
+            toks = toks[:k] + toks[k + 2 :]
+            if not tz_name:
+                return "Falta la zona de --tz (p. ej. --tz America/New_York)."
         rest = toks[1:]
         if not rest:
             return (
                 "Uso: /crons --timestamp once 2026-05-12T14:45 · "
-                "/crons --timestamp every 14:45 [weekdays|lun mar …] [--prompt \"/skill o texto\"] · "
+                "/crons --timestamp every 14:45 [weekdays|lun mar …] [--tz America/New_York] [--prompt \"/skill o texto\"] · "
                 "/crons --timestamp off\n"
-                "Zona: America/Bogota por defecto (env DUCKCLAW_CRONS_WALL_TZ). "
+                "Zona: America/Bogota por defecto (env DUCKCLAW_CRONS_WALL_TZ), o la de --tz. "
                 "Puedes tener varios con --prompt (cada uno con su cron-id). La revisión de /goals "
                 "por reloj (sin --prompt) es única y excluye /crons --delta."
             )
@@ -737,10 +768,11 @@ def execute_crons_schedule(
             if persist_err:
                 return f"No se pudo guardar: {persist_err}"
             return "Horario de reloj desactivado (/crons --timestamp off)."
-        spec, terr = parse_cron_wall_tokens(rest)
+        spec, terr = parse_cron_wall_tokens(rest, tz=tz_name)
         if terr or not spec:
             return terr or "No se pudo interpretar --timestamp."
         items = load_wall_items(get_chat_state(db, chat_id, _GOALS_CRON_WALL_KEY))
+        drop: list[str] = []
         if prompt:
             # Prompt crons are independent: several per chat, alongside --delta.
             spec["prompt"] = prompt
@@ -749,14 +781,13 @@ def execute_crons_schedule(
             persist_err = clear_interval_schedule_only(db, chat_id, tenant_id=tid)
             if persist_err:
                 return f"No se pudo guardar: {persist_err}"
-            items = [i for i in items if not is_goals_review_item(i)]
-        spec["id"] = next_wall_item_id(i["id"] for i in items)
-        items.append(spec)
+            drop = [i["id"] for i in items if is_goals_review_item(i)]
+        spec["id"] = next_wall_item_id(i["id"] for i in items if i["id"] not in drop)
+        ok, persist_err = _patch_wall(db, chat_id, tenant_id=tid, remove=drop, add=[spec])
+        if not ok:
+            return f"No se pudo guardar: {persist_err}"
         mraw = (get_chat_state(db, chat_id, _GOALS_DELTA_META_KEY) or "").strip()
-        wall_updates: dict[str, Any] = {
-            _GOALS_CRON_WALL_KEY: dump_wall_items(items),
-            _GOALS_PROACTIVE_TENANT_KEY: tid,
-        }
+        wall_updates: dict[str, Any] = {_GOALS_PROACTIVE_TENANT_KEY: tid}
         # Only the clock /goals review needs the goals_wall trigger. A --prompt cron must not touch
         # the meta: it is shared with --delta and overwriting it dropped the interval's own
         # --prompt (an hourly "/datos_alternativos" would silently turn into /goals reviews).
@@ -766,9 +797,9 @@ def execute_crons_schedule(
             mobj = {}
         if not prompt and (not isinstance(mobj, dict) or str(mobj.get("trigger") or "").lower() != "goals_wall"):
             wall_updates[_GOALS_DELTA_META_KEY] = json.dumps({"trigger": "goals_wall"}, ensure_ascii=False)
-        ok, persist_err = _set_chat_state_entries(db, chat_id, wall_updates, tenant_id=tid)
+        ok, meta_err = _set_chat_state_entries(db, chat_id, wall_updates, tenant_id=tid)
         if not ok:
-            return f"No se pudo guardar: {persist_err}"
+            return f"No se pudo guardar: {meta_err}"
         what = f" Enviará: {prompt}." if prompt else ""
         return (
             f"Programación por reloj guardada (cron-id {spec['id']}). {format_cron_wall_human(spec)}.{what} "
@@ -814,10 +845,10 @@ def execute_crons_schedule(
             if len(kept) == len(items):
                 ids = ", ".join(str(i.get("id")) for i in items)
                 return f"No existe el cron `{cid}` en este chat (hay: {ids})."
-            persist_err = _save_wall_items(db, chat_id, kept, tenant_id=tid)
-            if persist_err:
+            ok, persist_err = _remove_wall_items(db, chat_id, items, [cid], tenant_id=tid)
+            if not ok:
                 return f"No se pudo guardar: {persist_err}"
-            return f"Cron {cid} eliminado. Quedan {len(kept)} horario(s) de reloj."
+            return f"Cron {cid} eliminado. Quedan {len(kept)} horario(s) de reloj.{_queued_write_suffix(persist_err)}"
         persist_err = clear_goals_cron_wall_storage(db, chat_id, tenant_id=tid)
         if persist_err:
             return f"No se pudo guardar: {persist_err}"

@@ -103,11 +103,17 @@ def parse_weekday_tokens(tokens: list[str]) -> Optional[list[int]]:
     return sorted(out)
 
 
-def parse_cron_wall_tokens(tokens: list[str]) -> tuple[Optional[dict[str, Any]], Optional[str]]:
+def parse_cron_wall_tokens(tokens: list[str], tz: Optional[str] = None) -> tuple[Optional[dict[str, Any]], Optional[str]]:
     """
     Parse args after ``--timestamp`` (lista de tokens sin el flag).
+    ``tz``: IANA zone of the clock time (``--tz``); default ``DUCKCLAW_CRONS_WALL_TZ``.
     Retorna (spec_v1 dict, error).
     """
+    if tz:
+        try:
+            ZoneInfo(tz)
+        except Exception:
+            return None, f"Zona horaria desconocida `{tz}`. Usa un nombre IANA: America/New_York, America/Bogota, Europe/Madrid."
     if not tokens:
         return (
             None,
@@ -118,7 +124,7 @@ def parse_cron_wall_tokens(tokens: list[str]) -> tuple[Optional[dict[str, Any]],
             ),
         )
     mode = tokens[0].strip().lower()
-    tz = default_cron_wall_tz()
+    tz = tz or default_cron_wall_tz()
 
     if mode == "once":
         if len(tokens) < 2:

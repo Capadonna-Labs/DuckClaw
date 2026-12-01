@@ -316,6 +316,18 @@ class DeleteAgentConfigEntriesCommand(WriteCommand):
     keys: list[str]
 
 
+class PatchCronWallCommand(WriteCommand):
+    """Edit one chat's clock-schedule list (an agent_config JSON value) inside the writer: drop ids, append items,
+    stamp last_fire. Whole-list upserts from a stale read undid edits: the heartbeat's write of a list read before a
+    /crons --rm c3 brought c3 back and dropped the new c5 (1-dic)."""
+
+    command_type: Literal["patch_cron_wall"] = "patch_cron_wall"
+    key: str
+    remove: list[str] = Field(default_factory=list)
+    add: list[dict[str, Any]] = Field(default_factory=list)
+    last_fire: dict[str, float] = Field(default_factory=dict)
+
+
 class ForgetChatStateCommand(WriteCommand):
     """Delete one chat/session conversation history and audited chat state."""
 

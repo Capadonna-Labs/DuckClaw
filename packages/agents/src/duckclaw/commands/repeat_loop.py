@@ -14,13 +14,14 @@ from duckclaw.commands.chat_state import get_chat_state
 from duckclaw.commands.crons import (
     _GOALS_CRON_WALL_KEY,
     _GOALS_PROACTIVE_TENANT_KEY,
+    _patch_wall,
     _queued_write_suffix,
-    _save_wall_items,
+    _remove_wall_items,
     _set_chat_state_entries,
     format_goals_delta_interval_human,
     parse_goals_delta_arg,
 )
-from duckclaw.runtime.scheduling.cron_wall_schedule import dump_wall_items, load_wall_items, next_wall_item_id
+from duckclaw.runtime.scheduling.cron_wall_schedule import load_wall_items, next_wall_item_id
 
 LOOP_MIN_SECONDS = 5 * 60   # each run is a full agent turn
 USAGE = (
@@ -75,10 +76,10 @@ def execute_repeat_loop(db: Any, chat_id: Any, args: str, *, tenant_id: Any = No
         drop = {str(i["id"]) for i in loops} if target == "all" else {target} & {str(i["id"]) for i in loops}
         if not drop:
             return f"No hay un loop `{target}` en este chat.\n" + _listing(items)
-        err = _save_wall_items(db, chat_id, [i for i in items if str(i.get("id")) not in drop], tenant_id=tid)
-        if err:
+        ok, err = _remove_wall_items(db, chat_id, items, drop, tenant_id=tid)
+        if not ok:
             return f"No se pudo guardar: {err}"
-        return f"Loop(s) detenido(s): {', '.join(sorted(drop))}."
+        return f"Loop(s) detenido(s): {', '.join(sorted(drop))}.{_queued_write_suffix(err)}"
 
     secs, err = parse_goals_delta_arg(toks[0])
     if err or not secs:
@@ -97,11 +98,14 @@ def execute_repeat_loop(db: Any, chat_id: Any, args: str, *, tenant_id: Any = No
         # Non-zero so the Heartbeat does not fall back to the chat's shared last-fire; 1.0 = run on the next poll.
         "last_fire": 1.0,
     }
-    entries = {_GOALS_CRON_WALL_KEY: dump_wall_items([*items, spec]), _GOALS_PROACTIVE_TENANT_KEY: tid}
+    entries = {_GOALS_PROACTIVE_TENANT_KEY: tid}
     wid = str(worker_id or "").strip()
     if wid and wid.lower() != "manager" and not (get_chat_state(db, chat_id, "worker_id") or "").strip():
         entries["worker_id"] = wid   # the Heartbeat skips chats with no worker: a fresh chat would never run its loop
-    ok, perr = _set_chat_state_entries(db, chat_id, entries, tenant_id=tid)
+    ok, perr = _patch_wall(db, chat_id, tenant_id=tid, add=[spec])
+    if ok:
+        ok, err2 = _set_chat_state_entries(db, chat_id, entries, tenant_id=tid)
+        perr = perr if ok else err2
     if not ok:
         return f"No se pudo guardar: {perr}"
     return (

@@ -10,6 +10,8 @@ export interface McpConnectorSummary {
   launch_args?: string[];
   auth_kind: string;
   has_auth: boolean;
+  /** Account the provider said the token belongs to at the last OAuth (Google); "" if unknown. */
+  account_email?: string;
   tool_allowlist: string[];
   tool_denylist: string[];
   read_only: boolean;

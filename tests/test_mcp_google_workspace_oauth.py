@@ -235,3 +235,15 @@ def test_exchange_google_code_for_token_sends_client_secret(monkeypatch: pytest.
     assert captured["client_secret"] == "top-secret"
     assert captured["code_verifier"] == "verifier"
     assert captured["resource"] == "https://calendarmcp.googleapis.com/mcp/v1"
+
+
+def test_google_scopes_ask_for_email_and_id_token_email_reads_it() -> None:
+    import base64
+    import json
+
+    from duckclaw.mcp_google_workspace_oauth import _normalize_scopes, id_token_email
+
+    assert _normalize_scopes(["https://www.googleapis.com/auth/yt-analytics.readonly"]).split()[:2] == ["openid", "email"]
+    claims = base64.urlsafe_b64encode(json.dumps({"email": "Canal@Example.com"}).encode()).decode().rstrip("=")
+    assert id_token_email({"id_token": f"h.{claims}.s"}) == "canal@example.com"
+    assert id_token_email({}) == "" and id_token_email({"id_token": "garbage"}) == ""

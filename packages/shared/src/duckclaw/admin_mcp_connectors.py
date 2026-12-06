@@ -135,12 +135,31 @@ def list_mcp_connectors(db: Any, *, tenant_id: str = "default", include_inactive
         sql += "AND active = true "
     sql += "ORDER BY display_name, connector_id"
     rows = _fetchall(db.execute(sql, params))
+    emails = _connector_account_emails(db, tenant_id)
     out: list[dict[str, Any]] = []
     for row in rows:
         connector = _row_to_connector(row)
         connector["has_auth"] = _connector_has_auth(db, connector)
+        connector["account_email"] = emails.get(connector["connector_id"], "")
         connector.pop("auth_secret_key", None)
         out.append(connector)
+    return out
+
+
+def _connector_account_emails(db: Any, tenant_id: str) -> dict[str, str]:
+    """connector_id -> account email recorded at the last OAuth (empty for connectors authorized before it existed)."""
+    try:
+        rows = _fetchall(db.execute(
+            "SELECT key, value_text FROM main.admin_runtime_settings "
+            "WHERE tenant_id = ? AND domain = 'mcp_connector_account' AND active = true",
+            [tenant_id],
+        ))
+    except Exception:  # noqa: BLE001 (settings table missing on a fresh vault: no emails yet)
+        return {}
+    out: dict[str, str] = {}
+    for r in rows:
+        key, value = (r.get("key"), r.get("value_text")) if isinstance(r, dict) else (r[0], r[1])
+        out[str(key)] = str(value or "")
     return out
 
 
@@ -160,6 +179,7 @@ def get_mcp_connector(db: Any, *, connector_id: str, tenant_id: str = "default")
         return None
     connector = _row_to_connector(row)
     connector["has_auth"] = _connector_has_auth(db, connector)
+    connector["account_email"] = _connector_account_emails(db, tenant_id).get(connector_id, "")
     connector.pop("auth_secret_key", None)
     return connector
 

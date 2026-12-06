@@ -262,6 +262,7 @@ export function ConnectorDetailDrawer({
                       : 'falta Bearer'}
               </Chip>
             ) : null}
+            {connector.account_email ? <Chip tone="muted">{connector.account_email}</Chip> : null}
             <Chip tone={grantedWorkerLabels.length > 0 ? 'ok' : 'warn'}>
               {grantedWorkerLabels.length > 0
                 ? `grant · ${grantedWorkerLabels.join(', ')}`
@@ -352,9 +353,16 @@ export function ConnectorDetailDrawer({
                       }`}
                       data-account-row={account.connector_id}
                     >
-                      <span className="truncate">
-                        {connectorAccountLabel(account)}
-                        {current ? ' · viendo' : ''}
+                      <span className="min-w-0">
+                        <span className="block truncate">
+                          {connectorAccountLabel(account)}
+                          {current ? ' · viendo' : ''}
+                        </span>
+                        {account.account_email ? (
+                          <span className="block truncate text-xs font-normal text-gov-gray-500 dark:text-dark-muted">
+                            {account.account_email}
+                          </span>
+                        ) : null}
                       </span>
                       <Chip tone={account.has_auth ? 'ok' : 'warn'}>
                         {account.has_auth ? 'auth OK' : 'falta auth'}

@@ -123,3 +123,18 @@ def test_list_mcp_connectors_accepts_list_from_duckclaw_execute() -> None:
             return []
 
     assert list_mcp_connectors(_Db(), tenant_id="default") == []
+
+
+def test_set_auth_records_account_email_and_listing_shows_it() -> None:
+    from duckclaw.admin_mcp_connectors import list_mcp_connectors
+    from duckclaw.write_handlers.mcp_connectors import _apply_set_mcp_connector_auth
+
+    con = duckdb.connect(str(Path(tempfile.mkdtemp()) / "mcp.duckdb"))
+    run_pending_migrations(con)
+    _apply_upsert_mcp_connector(con, {"tenant_id": "default", "actor_email": "admin@test.local", "preset_id": "mcp_time", "connector_id": ""})
+    auth = {"tenant_id": "default", "actor_email": "admin@test.local", "connector_id": "mcp_mcp_time", "bearer_token": "tok"}
+    _apply_set_mcp_connector_auth(con, {**auth, "account_email": "Canal@Example.com"})
+    _apply_set_mcp_connector_auth(con, auth)  # a later OAuth without an email keeps the recorded one
+    [row] = [c for c in list_mcp_connectors(con, tenant_id="default") if c["connector_id"] == "mcp_mcp_time"]
+    assert row["account_email"] == "canal@example.com"
+    con.close()

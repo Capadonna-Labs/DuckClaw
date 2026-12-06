@@ -233,6 +233,19 @@ def _apply_set_mcp_connector_auth(conn: Any, payload: dict) -> None:
             "WHERE connector_id = ? AND tenant_id = ? AND active = true",
             [actor, connector_id, tenant_id],
         )
+    account_email = str(payload.get("account_email") or "").strip().lower()
+    if account_email:  # not secret: which account this connector speaks for, for traceability in the admin
+        _apply_upsert_runtime_setting(
+            conn,
+            {
+                "tenant_id": tenant_id,
+                "actor_email": "system",
+                "domain": "mcp_connector_account",
+                "key": connector_id,
+                "value": account_email,
+                "updated_by": actor,
+            },
+        )
     refresh = str(payload.get("refresh_token") or "").strip()
     if refresh:
         refresh_key = f"{connector_id}.refresh"

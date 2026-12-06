@@ -20,6 +20,7 @@ def persist_mcp_connector_oauth_tokens(
     refresh_token: str = "",
     oauth_client_id: str = "",
     oauth_redirect_uri: str = "",
+    account_email: str = "",
 ) -> str:
     """Persist OAuth tokens through DB-Writer; returns the write task_id.
 
@@ -55,6 +56,7 @@ def persist_mcp_connector_oauth_tokens(
         refresh_token=refresh_token,
         oauth_client_id=oauth_client_id,
         oauth_redirect_uri=oauth_redirect_uri,
+        account_email=account_email,
     )
     try:
         return enqueue_typed_command(command, db_path=path)

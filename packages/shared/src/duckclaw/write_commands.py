@@ -861,6 +861,8 @@ class SetMcpConnectorAuthCommand(WriteCommand):
     refresh_token: str = ""
     oauth_client_id: str = ""
     oauth_redirect_uri: str = ""
+    # The account the provider says the token belongs to (Google id_token email); "" keeps the stored one.
+    account_email: str = ""
 
 
 class GrantWorkerMcpConnectorCommand(WriteCommand):

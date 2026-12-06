@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
 import os
 import time
@@ -68,7 +70,20 @@ def _normalize_scopes(scopes: list[Any]) -> str:
             cleaned.append(scope)
     if "openid" not in cleaned:
         cleaned.insert(0, "openid")
+    if "email" not in cleaned:  # the id_token then names the account, shown on each connector
+        cleaned.insert(1, "email")
     return " ".join(cleaned)
+
+
+def id_token_email(tokens: dict[str, Any]) -> str:
+    """``email`` claim of the id_token in a Google token response, or "". Not signature-checked: it comes
+    over TLS straight from Google's token endpoint and is only displayed, never used to authorize."""
+    try:
+        payload = str(tokens.get("id_token") or "").split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        return str(claims.get("email") or "").strip().lower()
+    except (IndexError, ValueError, AttributeError):
+        return ""
 
 
 def resolve_google_oauth_scopes(prm_scopes: list[Any], *, read_only: bool = True) -> str:
@@ -231,7 +246,7 @@ async def exchange_google_code_for_token(*, code: str, pending: dict[str, Any]) 
     refresh_token = str(tokens.get("refresh_token") or "").strip()
     if not access_token:
         raise ValueError("token response missing access_token")
-    return {"access_token": access_token, "refresh_token": refresh_token}
+    return {"access_token": access_token, "refresh_token": refresh_token, "account_email": id_token_email(tokens)}
 
 
 def refresh_google_access_token(refresh_token: str) -> str:

@@ -304,6 +304,7 @@ async def complete_connector_oauth(
             refresh_token=str(tokens.get("refresh_token") or ""),
             oauth_client_id=str(pending.get("client_id") or ""),
             oauth_redirect_uri=str(pending.get("redirect_uri") or ""),
+            account_email=str(tokens.get("account_email") or ""),
         )
         return {"ok": True, "task_id": task_id, "connector_id": connector_id}
     except ValueError as exc:
@@ -359,6 +360,7 @@ async def oauth_callback_public(
             refresh_token=str(tokens.get("refresh_token") or ""),
             oauth_client_id=str(pending.get("client_id") or ""),
             oauth_redirect_uri=str(pending.get("redirect_uri") or ""),
+            account_email=str(tokens.get("account_email") or ""),
         )
         return RedirectResponse(url=ok, status_code=302)
     except Exception as exc:

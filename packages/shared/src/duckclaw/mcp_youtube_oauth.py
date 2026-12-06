@@ -17,6 +17,7 @@ import httpx
 from duckclaw.mcp_google_workspace_oauth import (
     _google_client_credentials,
     _normalize_scopes,
+    id_token_email,
     refresh_google_access_token,  # noqa: F401 — re-exported, reused as-is (scope-agnostic)
     resolve_google_redirect_uri,
 )
@@ -119,7 +120,7 @@ async def exchange_youtube_code_for_token(*, code: str, pending: dict[str, Any])
     refresh_token = str(tokens.get("refresh_token") or "").strip()
     if not access_token:
         raise ValueError("token response missing access_token")
-    return {"access_token": access_token, "refresh_token": refresh_token}
+    return {"access_token": access_token, "refresh_token": refresh_token, "account_email": id_token_email(tokens)}
 
 
 __all__ = [

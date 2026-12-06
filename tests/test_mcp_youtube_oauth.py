@@ -125,7 +125,7 @@ def test_exchange_youtube_code_for_token_hits_fixed_token_endpoint(monkeypatch: 
 
     assert called_endpoint["url"] == GOOGLE_TOKEN_ENDPOINT
     assert called_endpoint["client_secret"] == "yt-client-secret"
-    assert result == {"access_token": "yt-access-token", "refresh_token": "yt-refresh-token"}
+    assert result == {"access_token": "yt-access-token", "refresh_token": "yt-refresh-token", "account_email": ""}
 
 
 def test_exchange_youtube_code_for_token_incomplete_pending_raises() -> None:

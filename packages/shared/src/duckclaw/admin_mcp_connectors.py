@@ -417,6 +417,7 @@ def resolve_connector_bearer_token(db: Any, connector: dict[str, Any]) -> str:
             tenant_id=tenant_id,
             owner=owner,
             refresh=refresh,
+            endpoint_url=str(connector.get("endpoint_url") or ""),
         )
 
 
@@ -434,6 +435,7 @@ def _refresh_connector_oauth(
     tenant_id: str,
     owner: str,
     refresh: str,
+    endpoint_url: str = "",
 ) -> str:
     fresh = ""
     new_refresh = refresh
@@ -519,7 +521,8 @@ def _refresh_connector_oauth(
                 from duckclaw.mcp_dcr_oauth import refresh_dcr_access_token
                 from duckclaw.mcp_higgsfield_oauth import resolve_oauth_redirect_uri
 
-                endpoint = str((preset_payload(preset_id) or {}).get("endpoint_url") or "").strip()
+                # The connector's own URL first: presets like Zoho have none (each account pastes its server's URL).
+                endpoint = str(endpoint_url or (preset_payload(preset_id) or {}).get("endpoint_url") or "").strip()
                 tokens = refresh_dcr_access_token(
                     refresh,
                     endpoint_url=endpoint,
@@ -619,7 +622,8 @@ def validate_connector_egress(connector: dict[str, Any]) -> None:
     if not host:
         raise ValueError("invalid endpoint_url host")
     allowed = {h.strip().lower() for h in connector.get("egress_hosts") or [] if str(h).strip()}
-    if allowed and host not in allowed:
+    # "*.example.com" = any subdomain (Zoho gives each account its own host), never the bare domain or a lookalike.
+    if allowed and host not in allowed and not any(h.startswith("*.") and host.endswith(h[1:]) for h in allowed):
         raise ValueError(f"egress host not allowed: {host}")
 
 

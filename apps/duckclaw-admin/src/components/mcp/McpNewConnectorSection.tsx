@@ -40,6 +40,7 @@ export function McpNewConnectorSection({
   const [presets, setPresets] = useState<McpConnectorPreset[]>([]);
   const [selectedPreset, setSelectedPreset] = useState('');
   const [bearerToken, setBearerToken] = useState('');
+  const [endpointUrl, setEndpointUrl] = useState('');
   /** Name of an extra connection of a service that already has one (e.g. a second YouTube channel). */
   const [instanceName, setInstanceName] = useState('');
   const [loading, setLoading] = useState(true);
@@ -117,6 +118,8 @@ export function McpNewConnectorSection({
   const instanceMissing = alreadyCreated && (!instanceSlug || idTaken);
   const needsOAuth = selected ? presetUsesOAuthPkce(selected) : false;
   const needsBearer = Boolean(selected && !needsOAuth && selected.auth_kind === 'bearer');
+  // Presets with no fixed URL (Zoho: each account has its own server): the admin pastes it.
+  const needsEndpoint = Boolean(selected?.metadata?.endpoint_from_user);
 
   const primaryLabel = alreadyCreated
     ? needsOAuth
@@ -129,10 +132,11 @@ export function McpNewConnectorSection({
         : 'Crear conector';
 
   const materializeConnector = async (): Promise<string> => {
+    const endpoint = needsEndpoint ? { endpoint_url: endpointUrl.trim() } : {};
     const result = await adminService.createMcpConnector(
       alreadyCreated
-        ? { preset_id: selectedPreset, connector_id: previewId, display_name: previewName }
-        : { preset_id: selectedPreset }
+        ? { preset_id: selectedPreset, connector_id: previewId, display_name: previewName, ...endpoint }
+        : { preset_id: selectedPreset, ...endpoint }
     );
     if (result.task_id) {
       const polled = await pollWriteTask(result.task_id);
@@ -274,7 +278,8 @@ export function McpNewConnectorSection({
               !selectedPreset ||
               busy ||
               instanceMissing ||
-              (needsBearer && !bearerToken.trim())
+              (needsBearer && !bearerToken.trim()) ||
+              (needsEndpoint && !endpointUrl.trim())
             }
             className="inline-flex items-center gap-2 rounded-xl bg-gov-blue-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50 dark:bg-dark-cyan dark:text-dark-bg"
           >
@@ -317,6 +322,23 @@ export function McpNewConnectorSection({
             {idTaken ? (
               <span className="font-normal normal-case text-red-600">Ya existe una conexión con ese nombre.</span>
             ) : null}
+          </label>
+        ) : null}
+
+        {needsEndpoint ? (
+          <label className="flex max-w-xl flex-col gap-1 text-xs font-bold uppercase tracking-wide text-gov-gray-500">
+            URL de tu servidor MCP
+            <input
+              type="url"
+              autoComplete="off"
+              value={endpointUrl}
+              onChange={(e) => setEndpointUrl(e.target.value)}
+              placeholder={String(selected?.metadata?.endpoint_placeholder || 'https://…')}
+              className="rounded-xl border border-gov-gray-200 bg-white px-3 py-2 text-sm font-normal normal-case dark:border-dark-border dark:bg-dark-bg"
+            />
+            <span className="font-normal normal-case text-gov-gray-600 dark:text-dark-muted">
+              La de OAuth, sin la clave: la URL queda guardada y visible en el panel.
+            </span>
           </label>
         ) : null}
 

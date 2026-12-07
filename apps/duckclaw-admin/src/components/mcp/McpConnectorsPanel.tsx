@@ -149,12 +149,20 @@ export function McpConnectorsPanel({ canWrite }: McpConnectorsPanelProps) {
       return;
     }
     const preset = presetById[presetId];
+    // Zoho-like presets: the other account has its own server URL.
+    let endpoint: { endpoint_url?: string } = {};
+    if (preset?.metadata?.endpoint_from_user) {
+      const url = window.prompt('URL del servidor MCP de esa cuenta (la de OAuth, sin la clave)', '')?.trim();
+      if (!url) return;
+      endpoint = { endpoint_url: url };
+    }
     setBusyId(`add:${base.connector_id}`);
     try {
       const created = await adminService.createMcpConnector({
         preset_id: presetId,
         connector_id: connectorId,
         display_name: `${preset ? presetAdminLabel(preset) : presetId} · ${name.trim()}`,
+        ...endpoint,
       });
       if (created.task_id) {
         const polled = await pollWriteTask(created.task_id);

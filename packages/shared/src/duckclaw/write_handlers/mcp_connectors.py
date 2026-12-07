@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from typing import Any
 
@@ -16,6 +17,20 @@ def _stable_json(value: Any) -> str:
 
 def _auth_secret_key(connector_id: str) -> str:
     return f"{connector_id}.bearer"
+
+
+def _validate_user_endpoint(connector: dict, preset: dict | None) -> None:
+    """Presets without a fixed URL (metadata.endpoint_from_user, e.g. Zoho): the admin's URL must be https and must not
+    carry the service's API key (endpoint_reject_regex), because endpoint_url is stored and shown in clear."""
+    meta = (preset or {}).get("metadata") or {}
+    if not meta.get("endpoint_from_user") or connector["transport"] != "streamable_http":
+        return
+    url = connector["endpoint_url"]
+    if not url.lower().startswith("https://"):
+        raise ValueError(f"{connector['display_name']}: pega la URL https de tu servidor MCP")
+    pattern = str(meta.get("endpoint_reject_regex") or "")
+    if pattern and re.search(pattern, url, flags=re.IGNORECASE):
+        raise ValueError(str(meta.get("endpoint_reject_hint") or "Esa URL lleva una clave; usa la URL para OAuth"))
 
 
 def _apply_upsert_mcp_connector(conn: Any, payload: dict) -> None:
@@ -102,6 +117,7 @@ def _apply_upsert_mcp_connector(conn: Any, payload: dict) -> None:
         "active": True,
         "metadata": dict(metadata or {}),
     }
+    _validate_user_endpoint(connector, preset)
     validate_connector_egress(connector)
 
     existing = conn.execute(

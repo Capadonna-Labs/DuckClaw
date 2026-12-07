@@ -101,7 +101,7 @@ export const mcpApi = {
     adminFetch<{ connectors: McpConnectorSummary[] }>('/mcp/connectors').then((r) => r.connectors),
   listMcpConnectorPresets: () =>
     adminFetch<{ presets: McpConnectorPreset[] }>('/mcp/connectors/presets').then((r) => r.presets),
-  createMcpConnector: (body: { preset_id: string; connector_id?: string; display_name?: string }) =>
+  createMcpConnector: (body: { preset_id: string; connector_id?: string; display_name?: string; endpoint_url?: string }) =>
     adminFetch<{ ok: boolean; task_id: string; connector: McpConnectorSummary | null }>(
       '/mcp/connectors',
       {

@@ -88,6 +88,27 @@ presets:
       admin_label: HTTP remoto · OAuth descubierto
       docs_url: https://docs.nexlev.io/docs/mcp/quickstart
 
+  # Zoho MCP: each account builds its own server in the Zoho MCP console (which apps and tools it exposes)
+  # and gets its own URL, so there is no endpoint here: the admin pastes it when creating the connector.
+  # OAuth by discovery; the URL form that carries the API key in its path is refused (it would be stored in clear).
+  zoho:
+    display_name: Zoho
+    transport: streamable_http
+    endpoint_url: ""
+    auth_kind: bearer
+    read_only: false
+    egress_hosts: ["*.zohomcp.com"]
+    metadata:
+      oauth_pkce: true
+      oauth_provider: mcp_dcr
+      endpoint_from_user: true
+      endpoint_placeholder: https://<servidor>-<org>.zohomcp.com/mcp/message
+      endpoint_reject_regex: "/mcp/[^/]+/message|[?&](key|api_key|apikey)="
+      endpoint_reject_hint: "Esa URL lleva la clave de Zoho (/mcp/<clave>/message o ?key=). Pega la URL para OAuth, sin clave."
+      admin_label: Zoho · CRM, Desk, Mail, Cliq… (HTTP remoto · OAuth · URL de tu servidor)
+      docs_url: https://help.zoho.com/portal/en/kb/mcp/implementation-guide/articles/zoho-mcp-implementation-guide
+      note: Crea el servidor en la consola de Zoho MCP (Connect) y elige ahí qué apps y tools expone. Otra región = agregar su dominio a egress_hosts.
+
   google_workspace:
     display_name: Google Workspace
     transport: streamable_http

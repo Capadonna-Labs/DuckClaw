@@ -58,6 +58,33 @@ def test_user_endpoint_must_be_https_and_keyless(url: str, error: str | None) ->
             _validate_user_endpoint(c, preset_payload("zoho"))
 
 
+@pytest.mark.parametrize(
+    "tool, allowed",
+    [
+        ("ZohoSprints_GetItems", True),
+        ("ZohoDesk_getTickets", True),
+        ("ZohoCliq_list_channels", True),
+        ("ZohoDesk_searchTickets", True),
+        ("ZohoDesk_createTicket", False),
+        ("ZohoDesk_updateTicket", False),
+        ("ZohoCliq_post_message", False),
+        ("ZohoCliq_send_message", False),
+        ("ZohoSprints_AddItem", False),
+        ("ZohoSprints_DeleteSprint", False),
+        ("ZohoDesk_SettingsGet", True),   # "Set" is not a whole word here
+        ("ZohoCliq_StarredMessages", True),
+        ("get_post_details", True),   # snake_case read: no namespace, not caught by "post"
+        ("create_issue", False),
+    ],
+)
+def test_read_only_blocks_namespaced_write_tools(tool: str, allowed: bool) -> None:
+    from duckclaw.admin_mcp_connectors import tool_allowed_by_policy
+
+    c = {"preset_id": "zoho", "tool_allowlist": ["*"], "tool_denylist": [], "read_only": preset_payload("zoho")["read_only"]}
+    assert c["read_only"] is True
+    assert tool_allowed_by_policy(c, tool) is allowed
+
+
 def test_fixed_url_presets_are_not_checked() -> None:
     _validate_user_endpoint({"transport": "streamable_http", "endpoint_url": "", "display_name": "x"}, preset_payload("nexlev"))
 

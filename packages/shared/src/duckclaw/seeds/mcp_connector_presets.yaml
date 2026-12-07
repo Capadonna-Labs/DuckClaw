@@ -96,7 +96,8 @@ presets:
     transport: streamable_http
     endpoint_url: ""
     auth_kind: bearer
-    read_only: false
+    # Read-only by default: a Zoho server can hold client production data (7-dic). Turn it off per connector only for a test server.
+    read_only: true
     egress_hosts: ["*.zohomcp.com"]
     metadata:
       oauth_pkce: true

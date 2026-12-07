@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from typing import Any
@@ -656,4 +657,21 @@ def tool_allowed_by_policy(connector: dict[str, Any], tool_name: str) -> bool:
     mutating_prefixes = ("create_", "delete_", "update_", "push_", "write_", "remove_", "merge_")
     if lower.startswith(mutating_prefixes):
         return False
+    # Namespaced tools (Zoho: ZohoDesk_createTicket, ZohoCliq_post_message): the verb comes after "<Service>_".
+    # Only when the namespace is CamelCase, so plain snake_case reads like get_post_details are not caught.
+    head, sep, verb = name.partition("_")
+    if sep and head != head.lower() and _MUTATING_VERB_RE.match(verb):
+        return False
     return True
+
+
+# ponytail: name-based guard, best effort; a server whose write tools use other verbs needs a tool_denylist.
+_MUTATING_VERBS = (
+    "create", "delete", "update", "push", "write", "remove", "merge", "add", "edit", "move", "send", "post",
+    "upload", "assign", "close", "archive", "set", "patch", "put", "insert", "upsert", "reply", "mark", "invite",
+    "approve", "reject", "cancel", "restore", "trash", "share", "rename", "start", "stop", "execute", "run",
+    "trigger", "enable", "disable", "regenerate", "verify", "apply", "resolve", "follow", "unfollow", "pin",
+    "unpin", "star", "label", "unlabel", "forward", "schedule", "bulk", "import", "copy", "clone", "transfer",
+)
+# The verb must end the word (createTicket, post_message, AddItem), so Settings / Starred / addresses are reads.
+_MUTATING_VERB_RE = re.compile(r"(?i:" + "|".join(_MUTATING_VERBS) + r")(?=_|[A-Z0-9]|$)")

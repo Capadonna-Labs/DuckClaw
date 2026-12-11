@@ -31,6 +31,9 @@ def connect_duckdb_writable(path: str):
 
     Gateway turns and extension jobs can hold a vault for tens of seconds; the old 12 tries
     (~17 s) gave up too early. Budget: DUCKCLAW_DB_WRITER_LOCK_WAIT_S (default 60 s).
+    Polls every 0.1 s, like the readers (db_bridge.connect_with_lock_retry): an agent turn reopens
+    the file in bursts with 1-3 s gaps, and a 2 s backoff kept losing those gaps to readers that
+    poll at 0.1 s until the budget ran out and the command was dropped (11-dic, 8 drops).
     """
     import os
 
@@ -46,9 +49,9 @@ def connect_duckdb_writable(path: str):
             if not is_duckdb_lock_error(exc) or time.monotonic() >= deadline:
                 raise
             i += 1
-            delay = min(0.25 * i, 2.0)
-            logger.warning("db-writer DuckDB lock intento %s, reintento en %.2fs path=%s", i, delay, path)
-            time.sleep(delay)
+            if i == 1 or i % 50 == 0:  # ~every 5 s, not 10 lines per second
+                logger.warning("db-writer DuckDB lock intento %s, esperando el lock path=%s", i, path)
+            time.sleep(0.1)
 
 
 def processing_queue_key(source_queue: str) -> str:

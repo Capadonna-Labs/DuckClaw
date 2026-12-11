@@ -342,3 +342,29 @@ def test_ledger_prune_drops_old_rows_once_an_hour() -> None:
     assert conn.execute("SELECT count(*) FROM main.admin_write_ledger").fetchone()[0] == 2
     m._ledger_prune(conn, "vault-b")  # another vault has its own clock
     assert conn.execute("SELECT count(*) FROM main.admin_write_ledger").fetchone()[0] == 1
+
+
+def test_writer_lock_wait_polls_fast_and_respects_budget(monkeypatch):
+    """The writer polls the lock every 0.1 s (a 2 s backoff lost the reader gaps) and still gives up at the budget."""
+    import duckdb
+
+    ops = _import_db_writer_ops()
+    sleeps: list[float] = []
+    monkeypatch.setattr(ops.time, "sleep", sleeps.append)
+    state = {"n": 0}
+
+    def fake_connect(path, read_only=False):
+        state["n"] += 1
+        if state["n"] <= 30:
+            raise duckdb.IOException('Could not set lock on file "x": Conflicting lock is held')
+        return "conn"
+
+    monkeypatch.setattr(duckdb, "connect", fake_connect)
+    monkeypatch.setenv("DUCKCLAW_DB_WRITER_LOCK_WAIT_S", "60")
+    assert ops.connect_duckdb_writable("x.duckdb") == "conn"
+    assert sleeps == [0.1] * 30
+
+    state["n"] = -10**9   # never frees
+    monkeypatch.setenv("DUCKCLAW_DB_WRITER_LOCK_WAIT_S", "0")
+    with pytest.raises(duckdb.IOException):
+        ops.connect_duckdb_writable("x.duckdb")

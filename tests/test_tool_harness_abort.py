@@ -152,3 +152,45 @@ def test_mini_graph_no_code_loop_ends_in_few_rounds(monkeypatch) -> None:
     assert llm_calls["n"] == 6
     assert out["reply"] and "bucle" in out["reply"]
     assert not getattr(out["messages"][-1], "tool_calls", None)
+
+
+def test_tools_node_runs_same_step_google_calls_in_parallel(monkeypatch) -> None:
+    """31 get_thread one by one took ~20 min (12-dic): same-step Google MCP calls overlap,
+    results stay in call order; other tools keep running one at a time."""
+    import threading
+    import time
+
+    from langchain_core.tools import StructuredTool
+
+    from duckclaw.workers import factory_graph_nodes_tools as tn
+    from duckclaw.workers.parallel_tool_calls import parallel_safe_tool_calls
+
+    monkeypatch.setattr("duckclaw.traces.tool_transitions.append_tool_transitions", lambda records: None)
+    active = {"now": 0, "peak": 0}
+    lock = threading.Lock()
+
+    def get_thread(thread_id: str) -> str:
+        with lock:
+            active["now"] += 1
+            active["peak"] = max(active["peak"], active["now"])
+        time.sleep(0.2)
+        with lock:
+            active["now"] -= 1
+        return f"thread {thread_id}"
+
+    tool = StructuredTool.from_function(get_thread, name="mcp__google_gmail__get_thread", description="x")
+    ctx = _tools_ctx(tool)
+    ctx.tools_by_name = {"mcp__google_gmail__get_thread": tool}
+    node = tn.make_tools_node(ctx)
+    calls = [
+        {"name": "mcp__google_gmail__get_thread", "args": {"thread_id": str(i)}, "id": f"g{i}"} for i in range(6)
+    ]
+    state = {"messages": [HumanMessage("Revisa correos"), AIMessage(content="", tool_calls=calls)], "chat_id": "c"}
+    t0 = time.perf_counter()
+    out = node(state)
+    assert time.perf_counter() - t0 < 1.0  # 6 × 0.2 s one by one would be 1.2 s
+    assert active["peak"] > 1
+    assert [m.content for m in out["messages"] if isinstance(m, ToolMessage)] == [f"thread {i}" for i in range(6)]
+    assert parallel_safe_tool_calls(calls)
+    assert not parallel_safe_tool_calls(calls[:1])
+    assert not parallel_safe_tool_calls(calls + [{"name": "mcp__android__tap", "args": {}, "id": "a"}])

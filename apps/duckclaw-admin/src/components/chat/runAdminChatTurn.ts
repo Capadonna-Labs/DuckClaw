@@ -6,6 +6,7 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { writeAutoSeconds } from '@/lib/suggestionsAutoSeconds';
 
 import { adminService } from '@/services/adminService';
+import { ACTIVITY_FULL_LIMIT, ACTIVITY_POLL_LIMIT } from '@/services/admin/chatApi';
 import { friendlyGatewayError } from '@/lib/adminErrors';
 import type { ChatImagePreview, ChatMsg } from '@/components/chat/types';
 import {
@@ -523,9 +524,11 @@ const scheduleDetachedPoll = (epoch: number, everyMs: number, tick: () => Promis
 
 const pollDetachedActivity = (epoch: number) => {
   const seenKeys = new Set<string>();
+  let activityLimit = ACTIVITY_FULL_LIMIT;
   scheduleDetachedPoll(epoch, DETACHED_ACTIVITY_POLL_MS, async () => {
-    const data = await adminService.getPlaygroundChatActivity(chatId, 80);
+    const data = await adminService.getPlaygroundChatActivity(chatId, activityLimit);
     if (epoch !== detachedPollEpoch) return true;
+    activityLimit = ACTIVITY_POLL_LIMIT;
     // Map server event times onto this device's clock (phone/server skew).
     const skew = data.server_ts != null ? Date.now() - data.server_ts : 0;
     for (const ev of data.events || []) {
@@ -573,7 +576,7 @@ const pollDetachedCompletion = (epoch: number) => {
     // Activity FIRST, history only after turn_done: the gateway persists the reply
     // before publishing turn_done, so this order can't pair a pre-reply history
     // with the end marker (history-then-activity did, dropping the final answer).
-    const activity = await adminService.getPlaygroundChatActivity(chatId, 80);
+    let activity = await adminService.getPlaygroundChatActivity(chatId, ACTIVITY_POLL_LIMIT);
     if (epoch !== detachedPollEpoch) return true;
     // The gateway marks the end of a detached turn with a turn_done event (its
     // backlog is emptied when the turn is accepted). History can't tell: the new
@@ -584,6 +587,7 @@ const pollDetachedCompletion = (epoch: number) => {
     const lastRound =
       Date.now() - completionStartedAt >= DETACHED_POLL_MAX_MS - DETACHED_COMPLETION_POLL_MS;
     if (!lastRound && !(activity.events || []).some((ev) => ev.kind === 'turn_done')) return false;
+    activity = await adminService.getPlaygroundChatActivity(chatId, ACTIVITY_FULL_LIMIT);
     const data = await adminService.getConversation(chatId, effectiveTenantId || 'default');
     if (epoch !== detachedPollEpoch) return true;
     const fromServer = historyToChatMessages(data.messages, effectiveTenantId || 'default');

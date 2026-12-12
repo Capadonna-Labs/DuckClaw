@@ -21,6 +21,7 @@ from duckclaw.workers.factory_agent_node_helpers import (
     _worker_log_label,
 )
 from duckclaw.workers.factory_graph_context import WorkerGraphContext
+from duckclaw.workers.parallel_tool_calls import start_parallel_tool_calls
 from duckclaw.workers.factory_graph_nodes_tools_notify import (
     notify_admin_tool_phase as _notify_admin_tool_phase,
     schedule_tool_heartbeat_or_admin_start as _schedule_tool_heartbeat,
@@ -320,14 +321,15 @@ def make_tools_node(ctx: WorkerGraphContext):
                 tid, name, content = slot
                 new_msgs.append(ToolMessage(content=content, tool_call_id=tid, name=name))
         else:
-            for tc in tool_calls:
+            _prechecked, _prefetched = start_parallel_tool_calls(tool_calls, tool_lookup, _harness_precheck)
+            for _i, tc in enumerate(tool_calls):
                 _raise_if_chat_cancelled_from_state(state)
                 name = (tc.get("name") or "").strip()
                 args = tc.get("args") or {}
                 tid = tc.get("id") or ""
                 log_run_sandbox_without_code(_wl, name, args, last)
                 log_run_sandbox_args(_wl, name, args)
-                _pre = _harness_precheck(name, args)
+                _pre = _prechecked[_i] if _i in _prechecked else _harness_precheck(name, args)
                 if _pre is not None:
                     new_msgs.append(ToolMessage(content=_pre, tool_call_id=tid, name=name))
                     _tool_notify(name, "error", "harness_precheck", elapsed_ms=0)
@@ -389,8 +391,8 @@ def make_tools_node(ctx: WorkerGraphContext):
                             _hcid = str(state.get("chat_id") or state.get("session_id") or "").strip()
                             if not is_chat_heartbeat_enabled(_htid, _hcid):
                                 _send_sandbox_heartbeat_telegram(state)
-                        _tool_t0 = time.perf_counter()
-                        result = tool.invoke(invoke_args)
+                        _tool_t0, _fut = _prefetched.get(_i, (time.perf_counter(), None))
+                        result = _fut.result() if _fut is not None else tool.invoke(invoke_args)
                         content = str(result) if result is not None else "OK"
                         if name in ("run_sandbox", "run_browser_sandbox"):
                             try:

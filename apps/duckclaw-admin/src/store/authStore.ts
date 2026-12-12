@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { AdminRole, AdminUser } from '@/types/admin';
 import { normalizeAdminRole } from '@/lib/roles';
 import { writeAuthSnapshot } from '@/lib/authSessionCache';
+import { readLastAdminLocation } from '@/lib/conversationStorage';
 
 function parseLoginError(status: number, data: unknown): string {
   if (status === 429) return 'Demasiados intentos. Espera un momento.';
@@ -129,7 +130,7 @@ export function adminPostAuthPath(returnTo: string | null | undefined): string {
   if (returnTo && returnTo.startsWith('/') && returnTo !== '/login') {
     return returnTo;
   }
-  return '/playground';
+  return readLastAdminLocation() || '/playground';
 }
 
 /** @deprecated RBAC is server-derived; kept for compatibility during migration. */

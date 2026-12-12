@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
@@ -77,11 +78,24 @@ def _build_stdio_params(connector: dict[str, Any], db: Any = None) -> Any:
     return StdioServerParameters(command=command, args=args, env=merged_env)
 
 
+# Secret reads and the OAuth refresh use the worker DB handle and the stored refresh token:
+# one at a time when a step's calls run in parallel (the first refreshes, the rest hit its cache).
+_SECRETS_LOCK = threading.Lock()
+
+
+def _connector_secrets_locked(db: Any, connector: dict[str, Any]) -> list[str]:
+    from duckclaw.forge.skills.mcp_secret_redaction import connector_secrets
+
+    with _SECRETS_LOCK:
+        return connector_secrets(db, connector)
+
+
 def _http_headers(db: Any, connector: dict[str, Any]) -> dict[str, str]:
     headers: dict[str, str] = {}
     kind = str(connector.get("auth_kind") or "none").strip().lower()
     if kind == "bearer":
-        token = resolve_connector_bearer_token(db, connector)
+        with _SECRETS_LOCK:
+            token = resolve_connector_bearer_token(db, connector)
         if token:
             headers["Authorization"] = f"Bearer {token}"
     return headers
@@ -186,7 +200,7 @@ def _wrap_connector_tool(
 
             return store_pending(connector, str(remote_name), payload, chat_id=get_session_chat_id())
         from duckclaw.forge.skills.mcp_call_audit import record_mcp_call
-        from duckclaw.forge.skills.mcp_secret_redaction import connector_secrets, redact_secrets
+        from duckclaw.forge.skills.mcp_secret_redaction import redact_secrets
 
         started = time.monotonic()
         args_bytes = len(json.dumps(payload, default=str))
@@ -194,11 +208,11 @@ def _wrap_connector_tool(
             raw = _run_async_from_sync(_call_connector_tool(db, connector, str(remote_name), payload))
         except Exception as exc:
             record_mcp_call(db, connector, str(remote_name), status="error", started=started, args_bytes=args_bytes, error=type(exc).__name__)
-            clean = redact_secrets(str(exc), connector_secrets(db, connector))
+            clean = redact_secrets(str(exc), _connector_secrets_locked(db, connector))
             if clean != str(exc):   # the upstream error echoed a credential: the model gets the scrubbed message, not the original
                 raise RuntimeError(clean) from None
             raise
-        raw = redact_secrets(raw, connector_secrets(db, connector)) if isinstance(raw, str) else raw
+        raw = redact_secrets(raw, _connector_secrets_locked(db, connector)) if isinstance(raw, str) else raw
         error = ""
         try:
             parsed = json.loads(raw)

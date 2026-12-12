@@ -35,6 +35,42 @@ export function writeActiveConversationId(sessionId: string | null, tenantId?: s
   }
 }
 
+// Where the user was, so an iOS relaunch (start_url /login) reopens it instead of the
+// conversation list. The open chat is kept apart: the playground drops ?conversation= from the URL.
+const LAST_PATH_KEY = 'duckclaw-admin-last-path';
+const LAST_OPEN_CONV_KEY = 'duckclaw-admin-last-open-conv';
+
+function storeOrClear(key: string, value: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    /* ignore quota */
+  }
+}
+
+export function writeLastAdminPath(pathname: string): void {
+  if (pathname.startsWith('/')) storeOrClear(LAST_PATH_KEY, pathname);
+}
+
+/** The conversation open in the playground chat view, or null on the list. */
+export function writeLastOpenConversation(sessionId: string | null): void {
+  storeOrClear(LAST_OPEN_CONV_KEY, sessionId?.trim() || null);
+}
+
+export function readLastAdminLocation(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const path = localStorage.getItem(LAST_PATH_KEY) || '';
+    if (!path.startsWith('/') || path === '/login') return null;
+    const conv = localStorage.getItem(LAST_OPEN_CONV_KEY) || '';
+    return path === '/playground' && conv ? `/playground?conversation=${encodeURIComponent(conv)}` : path;
+  } catch {
+    return null;
+  }
+}
+
 /** Sección admin para metadatos (filtro inbox). */
 export function sectionFromPath(pathname: string): string {
   const slug = pathname.replace(/^\/+|\/+$/g, '').replace(/\//g, '-') || 'root';

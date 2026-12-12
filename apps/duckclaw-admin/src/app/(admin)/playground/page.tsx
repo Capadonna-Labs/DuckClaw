@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { AdminChatPanel } from '@/components/chat/AdminChatPanel';
 import { useActiveConversation } from '@/components/chat/useActiveConversation';
+import { writeLastOpenConversation } from '@/lib/conversationStorage';
 import { useAdminChat } from '@/components/chat/useAdminChat';
 import { ScrollFabPair } from '@/components/shared/ScrollFabPair';
 import { useScrollFabPair } from '@/components/shared/useScrollFabPair';
@@ -493,6 +494,11 @@ export default function PlaygroundPage() {
     searchParams.get('new') !== '1' && !searchParams.get('conversation')
   );
   const isHistoryView = showHistory;
+
+  useEffect(() => {
+    if (conversationBootstrapping) return;
+    writeLastOpenConversation(isHistoryView ? null : conv.sessionId ?? null);
+  }, [isHistoryView, conv.sessionId, conversationBootstrapping]);
 
   useEffect(() => {
     setMainScrollEl(document.getElementById('admin-main-scroll'));

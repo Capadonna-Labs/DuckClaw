@@ -102,3 +102,44 @@ def test_invoke_timeout_uses_graph_interrupt_not_chat_cancel(
     assert cc.is_graph_interrupt_requested(cid)
     assert not cc.is_chat_cancel_requested(cid)
     cc.clear_graph_interrupt(cid)
+
+
+def test_new_turn_keeps_cancel_until_cancelled_turn_stops(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A message sent right after 'cancel' must not erase the cancel the running turn
+    has not seen yet (12-dic: both turns ran to the end)."""
+    import asyncio
+    import sys
+    from pathlib import Path
+
+    gw = str(Path(__file__).resolve().parents[1] / "services" / "api-gateway")
+    if gw not in sys.path:
+        sys.path.insert(0, gw)
+    from core import chat_locks
+    from duckclaw.graphs import chat_cancel as cc
+
+    monkeypatch.setattr(cc, "_redis_url", lambda: "")
+    cid = "admin-conv-cancel-then-send"
+
+    async def scenario() -> list[str]:
+        events: list[str] = []
+
+        async def running_turn() -> None:
+            async with chat_locks.maybe_chat_lock_for_request(None, cid, False):
+                while not cc.is_chat_cancel_requested(cid):
+                    await asyncio.sleep(0.05)
+                await asyncio.sleep(0.6)  # still busy before it checks the flag
+                events.append(f"old turn saw cancel={cc.is_chat_cancel_requested(cid)}")
+
+        task = asyncio.create_task(running_turn())
+        await asyncio.sleep(0.1)
+        cc.request_chat_cancel(cid)
+        await chat_locks.clear_cancel_after_cancelled_turn(cid)  # the new turn's prepare
+        events.append(f"new turn starts, cancel={cc.is_chat_cancel_requested(cid)}")
+        await task
+        return events
+
+    assert asyncio.run(scenario()) == [
+        "old turn saw cancel=True",
+        "new turn starts, cancel=False",
+    ]
+    assert not chat_locks.chat_turn_in_flight(cid)

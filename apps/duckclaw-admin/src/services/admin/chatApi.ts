@@ -35,6 +35,11 @@ export type PlaygroundVaultInfo = {
   default_path?: string | null;
 };
 
+/** Whole activity backlog of a turn (gateway keeps the last 300 events, 6 h). */
+export const ACTIVITY_FULL_LIMIT = 300;
+/** Polls dedupe by event ts, so after the first full read only recent events matter. */
+export const ACTIVITY_POLL_LIMIT = 40;
+
 export const chatApi = {
   getChatHistory: (tenantId: string, sessionId: string) =>
     adminFetch<{ messages: unknown[] }>(

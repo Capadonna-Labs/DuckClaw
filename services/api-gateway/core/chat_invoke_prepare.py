@@ -66,9 +66,11 @@ async def prepare_chat_invoke(
     message = (payload.message or "").strip()
     user_incoming = (getattr(payload, "user_incoming", None) or message or "").strip()
     session_id = (session_id or "default").strip() or "default"
-    from duckclaw.graphs.chat_cancel import clear_chat_cancel, clear_graph_interrupt
+    from duckclaw.graphs.chat_cancel import clear_graph_interrupt
 
-    clear_chat_cancel(session_id)
+    from core.chat_locks import clear_cancel_after_cancelled_turn
+
+    await clear_cancel_after_cancelled_turn(session_id)
     clear_graph_interrupt(session_id)
     tenant_id = effective_tenant_id(tenant_id)
     chat_type = (payload.chat_type or "private").strip().lower() or "private"

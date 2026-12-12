@@ -584,7 +584,7 @@ def test_graph_builder_modules_respect_line_limits() -> None:
         "factory_graph_nodes_agent_invoke.py": 520,
         "factory_graph_nodes_agent_policy_early.py": 480,
         "factory_graph_nodes_set_reply.py": 500,
-        "factory_graph_nodes_tools.py": 580,
+        "factory_graph_nodes_tools.py": 582,  # +2: parallel same-step calls (logic in parallel_tool_calls.py)
         "factory_graph_setup.py": 430,
     }
     default_max = 400

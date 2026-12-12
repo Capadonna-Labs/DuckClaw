@@ -319,6 +319,11 @@ def admin_heartbeat_channel(chat_id: str) -> str:
     return f"duckclaw:admin-heartbeat:{cid}"
 
 
+# Read cap in the gateway's /playground/chat/activity uses the same number.
+ADMIN_HEARTBEAT_BACKLOG_MAX = 300
+ADMIN_HEARTBEAT_BACKLOG_TTL_S = 6 * 3600
+
+
 def admin_heartbeat_backlog_key(chat_id: str) -> str:
     """Backlog temporal para rehidratar progreso si iOS/PWA corta el SSE."""
     cid = str(chat_id or "").strip() or "unknown"
@@ -514,8 +519,10 @@ def publish_admin_chat_heartbeat(
             backlog = admin_heartbeat_backlog_key(cid)
             pipe = client.pipeline()
             pipe.rpush(backlog, payload)
-            pipe.ltrim(backlog, -80, -1)
-            pipe.expire(backlog, 900)
+            # A long turn (31 Gmail threads ~ 150 tool events) overflowed 80, and 15 min idle
+            # wiped the tool box of a turn the iOS PWA reopened later. ponytail: fixed cap.
+            pipe.ltrim(backlog, -ADMIN_HEARTBEAT_BACKLOG_MAX, -1)
+            pipe.expire(backlog, ADMIN_HEARTBEAT_BACKLOG_TTL_S)
             pipe.publish(channel, payload)
             pipe.execute()
         except Exception as exc:

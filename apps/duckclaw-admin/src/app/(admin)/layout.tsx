@@ -9,6 +9,7 @@ import { useLayoutUiStore } from '@/store/layoutUiStore';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useEmbedded } from '@/lib/useEmbedded';
+import { writeLastAdminPath } from '@/lib/conversationStorage';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, hasHydrated, authError, setReturnTo } = useAuthStore();
@@ -29,6 +30,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         setReturnTo(pathname);
       }
       router.replace('/login');
+    } else if (pathname) {
+      writeLastAdminPath(pathname);
     }
     setIsSidebarOpen(false);
   }, [hasHydrated, isAuthenticated, router, pathname, setReturnTo]);

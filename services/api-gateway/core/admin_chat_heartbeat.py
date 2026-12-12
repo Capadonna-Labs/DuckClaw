@@ -254,7 +254,9 @@ async def list_admin_heartbeat_backlog(
     """Devuelve los últimos heartbeats persistidos temporalmente para un chat admin."""
     if redis_client is None:
         return []
-    safe_limit = max(1, min(int(limit or 40), 80))
+    from duckclaw.graphs.chat_heartbeat import ADMIN_HEARTBEAT_BACKLOG_MAX
+
+    safe_limit = max(1, min(int(limit or 40), ADMIN_HEARTBEAT_BACKLOG_MAX))
     key = admin_heartbeat_backlog_key(chat_id)
     try:
         rows = await redis_client.lrange(key, -safe_limit, -1)

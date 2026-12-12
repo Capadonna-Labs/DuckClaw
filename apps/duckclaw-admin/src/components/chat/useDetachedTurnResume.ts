@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import { adminService } from '@/services/adminService';
+import { ACTIVITY_FULL_LIMIT, ACTIVITY_POLL_LIMIT } from '@/services/admin/chatApi';
 import type { ChatMsg } from '@/components/chat/types';
 import {
   historyToChatMessages,
@@ -61,14 +62,16 @@ export function useDetachedTurnResume(opts: {
     const activeWorker = pending.workerId || workerId || initialWorker || '';
     const tenantId = pending.tenantId || config.effective_tenant_id || 'default';
     const seenActivity = new Set<string>();
+    let activityLimit = ACTIVITY_FULL_LIMIT;
     setLoading(true);
     setThinking(false);
 
     const applyActivity = () => {
       void adminService
-        .getPlaygroundChatActivity(chatId, 80)
+        .getPlaygroundChatActivity(chatId, activityLimit)
         .then((data) => {
           if (cancelled) return;
+          activityLimit = ACTIVITY_POLL_LIMIT;
           const heartbeats: ChatMsg[] = [];
           const skew = data.server_ts != null ? Date.now() - data.server_ts : 0;
           for (const ev of data.events || []) {
@@ -163,7 +166,7 @@ export function useDetachedTurnResume(opts: {
     const checkCompletion = () =>
       // Gateway end marker (see runAdminChatTurn): history alone can't tell the
       // in-flight turn from the previous one.
-      adminService.getPlaygroundChatActivity(chatId, 80).then((activity) => {
+      adminService.getPlaygroundChatActivity(chatId, ACTIVITY_POLL_LIMIT).then((activity) => {
         if (cancelled) return undefined;
         if (!(activity.events || []).some((ev) => ev.kind === 'turn_done')) return undefined;
         return finishWithHistory();

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 
 import { adminService } from '@/services/adminService';
+import { ACTIVITY_FULL_LIMIT } from '@/services/admin/chatApi';
 import type { ChatMsg } from '@/components/chat/types';
 import {
   historyToChatMessages,
@@ -202,7 +203,7 @@ export function useAdminChatHistory({
     setHistoryLoading(true);
     Promise.all([
       adminService.getConversation(chatId, historyTenantId),
-      adminService.getPlaygroundChatActivity(chatId, 80).catch(() => ({ events: [] })),
+      adminService.getPlaygroundChatActivity(chatId, ACTIVITY_FULL_LIMIT).catch(() => ({ events: [] })),
     ])
       .then(([data, activity]) => {
         if (loadingRef.current) return;
@@ -334,7 +335,7 @@ export function useAdminChatHistory({
 
     Promise.all([
       adminService.getConversation(chatId, historyTenantId),
-      adminService.getPlaygroundChatActivity(chatId, 80).catch(() => ({ events: [] })),
+      adminService.getPlaygroundChatActivity(chatId, ACTIVITY_FULL_LIMIT).catch(() => ({ events: [] })),
     ])
       .then(([data, activity]) => {
         if (cancelled || (loadingRef.current && !resumingDetached)) return;

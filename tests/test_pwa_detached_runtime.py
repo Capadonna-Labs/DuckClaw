@@ -51,7 +51,7 @@ def test_pwa_reopens_resume_detached_turn_from_activity() -> None:
     assert "useDetachedTurnResume" in hook
     assert "from './useDetachedTurnResume'" in hook
     assert "readPendingDetachedTurn(chatId)" in resume
-    assert "getPlaygroundChatActivity(chatId, 80)" in resume
+    assert "getPlaygroundChatActivity(chatId, activityLimit)" in resume
     assert "setLoading(true)" in resume
     assert "preserveInFlightOptimisticTurn(" in resume
     assert "mergeHistoryWithEphemeral(withImages, ephemeral)" in resume
@@ -65,7 +65,7 @@ def test_history_reload_restores_tool_usage_from_activity_backlog() -> None:
     ).read_text(encoding="utf-8")
 
     assert "function toolHeartbeatsFromActivity(" in history
-    assert "getPlaygroundChatActivity(chatId, 80)" in history
+    assert "getPlaygroundChatActivity(chatId, ACTIVITY_FULL_LIMIT)" in history
     assert "activityEphemeral" in history
     assert "mergeEphemeralHeartbeats(" in history
     assert "turnUserIndex" in history
@@ -78,7 +78,7 @@ def test_detached_completion_keeps_tool_usage_from_activity_backlog() -> None:
 
     completion = turn.split("const pollDetachedCompletion = (epoch: number) =>", 1)[1]
     assert "function toolHeartbeatsFromActivity(" in turn
-    assert "getPlaygroundChatActivity(chatId, 80)" in completion
+    assert "getPlaygroundChatActivity(chatId, ACTIVITY_FULL_LIMIT)" in completion
     assert "activityEphemeral" in completion
     assert "mergeEphemeralHeartbeats(" in completion
     assert "preserveInFlightOptimisticTurn(" in completion

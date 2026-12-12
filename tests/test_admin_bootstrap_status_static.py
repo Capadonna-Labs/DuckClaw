@@ -51,7 +51,7 @@ def test_login_defaults_to_playground_after_auth() -> None:
     login = LOGIN_PAGE.read_text(encoding="utf-8")
 
     assert "export function adminPostAuthPath" in store
-    assert "return '/playground'" in store
+    assert "readLastAdminLocation() || '/playground'" in store
     assert "adminPostAuthPath(saved)" in login
     assert "adminPostAuthPath(null)" in login
     assert "router.replace('/overview'" not in login

@@ -1074,7 +1074,11 @@ async def _run_wall_items_for_chat(
             ds = int(str(get_chat_state(db, chat_id, "goals_delta_seconds") or "0").strip() or "0")
         except ValueError:
             ds = 0
-        tenant_id = (get_chat_state(db, chat_id, _GOALS_PROACTIVE_TENANT_KEY) or "").strip()
+        # The chat's own tenant backs up the --delta one: clearing the interval review (or a lost
+        # write) emptied goals_proactive_tenant_id and every clock cron of the chat went silent (10-dic).
+        tenant_id = (
+            get_chat_state(db, chat_id, _GOALS_PROACTIVE_TENANT_KEY) or get_chat_state(db, chat_id, "tenant_id") or ""
+        ).strip()
         worker_id = (get_chat_state(db, chat_id, "worker_id") or "").strip()
         goals = get_manifest_goals_for_chat(db, chat_id, tenant_id=tenant_id or None)
         if not goals:
@@ -1105,16 +1109,18 @@ async def _run_wall_items_for_chat(
             logger.info("goals_proactive_wall: chat=%s sin goals; quitando revisión por reloj", chat_id)
             drop.append(str(item.get("id")))
             continue
-        if not worker_id or worker_id.lower() == "manager" or not tenant_id:
-            logger.debug(
-                "goals_proactive_wall: omitiendo chat=%s (worker_id=%r tenant_id=%r)", chat_id, worker_id, tenant_id
-            )
-            continue
         try:
             last_fire = float(item.get("last_fire") or 0.0) or legacy_last
         except (TypeError, ValueError):
             last_fire = legacy_last
         if not wall_schedule_should_fire(now, item, last_fire, wall_poll):
+            continue
+        if not worker_id or worker_id.lower() == "manager" or not tenant_id:
+            # Only a due slot gets here, so this logs once per missed run, not every poll.
+            logger.warning(
+                "goals_proactive_wall: cron omitido chat=%s cron=%s (worker_id=%r tenant_id=%r)",
+                chat_id, item.get("id"), worker_id, tenant_id,
+            )
             continue
 
         message = (

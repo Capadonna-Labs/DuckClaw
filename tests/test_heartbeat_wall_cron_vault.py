@@ -21,9 +21,7 @@ def _proactive_turns_inline(monkeypatch: Any) -> None:
     monkeypatch.setattr(heartbeat, "PROACTIVE_TURNS_IN_BACKGROUND", False)
 
 
-def test_wall_cron_prompt_posts_the_scanned_vault(monkeypatch: pytest.MonkeyPatch) -> None:
-    vault = "/data/private/owner1/worker_db.duckdb"
-    state = {"worker_id": "worker_a", heartbeat._GOALS_PROACTIVE_TENANT_KEY: "tenant-x"}
+def _run_one_wall_cron(monkeypatch: pytest.MonkeyPatch, state: dict[str, str], vault: str) -> list[dict[str, Any]]:
     posted: list[dict[str, Any]] = []
 
     monkeypatch.setattr(heartbeat, "duckclaw_open_for_read_scan", lambda _p: contextlib.nullcontext(object()))
@@ -66,10 +64,26 @@ def test_wall_cron_prompt_posts_the_scanned_vault(monkeypatch: pytest.MonkeyPatc
             headers={},
         )
     )
+    return posted
+
+
+def test_wall_cron_prompt_posts_the_scanned_vault(monkeypatch: pytest.MonkeyPatch) -> None:
+    vault = "/data/private/owner1/worker_db.duckdb"
+    state = {"worker_id": "worker_a", heartbeat._GOALS_PROACTIVE_TENANT_KEY: "tenant-x"}
+    posted = _run_one_wall_cron(monkeypatch, state, vault)
 
     assert len(posted) == 1
     assert posted[0]["vault_db_path"] == vault
     assert posted[0]["user_incoming"] == "[Cron] /apertura"
+
+
+def test_wall_cron_falls_back_to_the_chat_tenant(monkeypatch: pytest.MonkeyPatch) -> None:
+    """10-dic: goals_proactive_tenant_id went empty and every clock cron of the chat stopped silently."""
+    state = {"worker_id": "worker_a", heartbeat._GOALS_PROACTIVE_TENANT_KEY: "", "tenant_id": "user-y"}
+    posted = _run_one_wall_cron(monkeypatch, state, "/data/private/owner1/worker_db.duckdb")
+
+    assert len(posted) == 1
+    assert posted[0]["tenant_id"] == "user-y"
 
 
 def test_hub_is_never_sent_as_worker_vault(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:

@@ -422,7 +422,8 @@ def _wall_cron_due_soon(db: Any, chat_id: Any, now: float, horizon_s: int = _WAL
     would still be running at that minute and the cron (FIFO behind it) would run late."""
     items = load_wall_items(get_chat_state(db, chat_id, _GOALS_CRON_WALL_KEY) or "")
     return any(
-        wall_schedule_should_fire(now + off, it, float(it.get("last_fire") or 0.0), 0)
+        # last_fire >= now: only slots still ahead count, not one inside its catch-up grace.
+        wall_schedule_should_fire(now + off, it, max(now, float(it.get("last_fire") or 0.0)), 0)
         for it in items
         if str(it.get("kind") or "").strip().lower() != "interval" and not is_goals_review_item(it)
         for off in range(60, horizon_s + 1, 60)

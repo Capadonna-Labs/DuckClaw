@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
 try:
@@ -182,8 +182,10 @@ def parse_cron_wall_tokens(tokens: list[str], tz: Optional[str] = None) -> tuple
     return None, "Modo inválido. Usa ``once`` o ``every`` después de --timestamp."
 
 
-def _local_minute_tuple(dt: datetime) -> tuple[int, int, int, int, int]:
-    return (dt.year, dt.month, dt.day, dt.hour, dt.minute)
+# A slot stays fireable this long after its minute: the heartbeat polls every ~45 s and a slow
+# DB-Writer confirmation (up to 30 s) stretched some gaps past 60 s, so exact-minute matching
+# silently skipped crons (/setups, /setups_moc missed 10-17 dic).
+WALL_GRACE_S = 600
 
 
 def wall_once_datetime_local(spec: dict[str, Any]) -> Optional[datetime]:
@@ -214,15 +216,7 @@ def wall_once_expired(spec: dict[str, Any], now_epoch: float) -> bool:
     dt = wall_once_datetime_local(spec)
     if dt is None:
         return True
-    zi = dt.tzinfo or _zone(default_cron_wall_tz())
-    now_l = datetime.fromtimestamp(now_epoch, tz=zi)
-
-    def _same_minute(a: datetime, b: datetime) -> bool:
-        return _local_minute_tuple(a) == _local_minute_tuple(b)
-
-    if _same_minute(now_l, dt):
-        return False
-    return now_l > dt
+    return now_epoch >= dt.timestamp() + WALL_GRACE_S
 
 
 def wall_schedule_should_fire(
@@ -232,8 +226,9 @@ def wall_schedule_should_fire(
     poll_s: float,
 ) -> bool:
     """
-    True si toca disparar en este poll. Dedup: no dos veces el mismo minuto local.
-    ``poll_s`` se reserva para ventanas futuras; v1 usa igualación por minuto.
+    True si toca disparar en este poll: el slot ya llegó, pasó hace menos de ``WALL_GRACE_S``
+    y no se disparó desde entonces (``last_fire`` anterior al slot).
+    ``poll_s`` se reserva para ventanas futuras.
     """
     _ = poll_s
     if str(spec.get("kind") or "").strip().lower() == "interval":
@@ -248,25 +243,15 @@ def wall_schedule_should_fire(
     now_l = datetime.fromtimestamp(now_epoch, tz=zi)
     kind = str(spec.get("kind") or "").strip().lower()
 
-    last_l: Optional[datetime] = None
-    if last_fire_epoch and last_fire_epoch > 0:
-        try:
-            last_l = datetime.fromtimestamp(last_fire_epoch, tz=zi)
-        except (OverflowError, OSError, ValueError):
-            last_l = None
+    last = float(last_fire_epoch or 0.0)
 
-    def _same_minute(a: datetime, b: datetime) -> bool:
-        return _local_minute_tuple(a) == _local_minute_tuple(b)
+    def _due(slot: datetime) -> bool:
+        s = slot.timestamp()
+        return s <= now_epoch < s + WALL_GRACE_S and last < s
 
     if kind == "once":
         target = wall_once_datetime_local(spec)
-        if target is None:
-            return False
-        if not _same_minute(now_l, target):
-            return False
-        if last_l is not None and _same_minute(last_l, now_l):
-            return False
-        return True
+        return target is not None and _due(target)
 
     if kind == "every":
         try:
@@ -274,15 +259,15 @@ def wall_schedule_should_fire(
             emi = int(spec["every_mi"])
         except (KeyError, TypeError, ValueError):
             return False
-        if (now_l.hour, now_l.minute) != (eh, emi):
-            return False
-        wds = spec.get("weekdays")
-        if isinstance(wds, list) and len(wds) > 0:
-            if now_l.weekday() not in [int(x) for x in wds]:
-                return False
-        if last_l is not None and _same_minute(last_l, now_l):
-            return False
-        return True
+        # Today's slot, or yesterday's when the grace window crosses midnight.
+        for back in (0, 1):
+            slot = (now_l - timedelta(days=back)).replace(hour=eh, minute=emi, second=0, microsecond=0)
+            wds = spec.get("weekdays")
+            if isinstance(wds, list) and wds and slot.weekday() not in [int(x) for x in wds]:
+                continue
+            if _due(slot):
+                return True
+        return False
 
     return False
 

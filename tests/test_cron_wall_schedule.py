@@ -49,6 +49,26 @@ def test_wall_schedule_should_fire_every_matching_minute(monkeypatch: Any) -> No
     assert not wall_schedule_should_fire(t, spec, t, 45.0)  # mismo minuto ya disparado
 
 
+def test_wall_schedule_fires_a_missed_minute_within_grace() -> None:
+    """A poll gap over 60 s skipped the exact minute and the cron never ran (/setups_moc, 17-dic)."""
+    zi = ZoneInfo("America/New_York")
+    spec = {"v": 1, "tz": "America/New_York", "kind": "every", "every_h": 14, "every_mi": 30, "weekdays": [0, 1, 2, 3]}
+    slot = datetime(2026, 12, 17, 14, 30, tzinfo=zi).timestamp()  # Thursday
+    yesterday = slot - 86400
+    assert not wall_schedule_should_fire(slot - 30, spec, yesterday, 45.0)   # not yet
+    assert wall_schedule_should_fire(slot + 75, spec, yesterday, 45.0)       # 14:31:15, missed minute
+    assert not wall_schedule_should_fire(slot + 120, spec, slot + 75, 45.0)  # already ran this slot
+    assert not wall_schedule_should_fire(slot + 600, spec, yesterday, 45.0)  # grace over
+    assert not wall_schedule_should_fire(slot + 86400 + 60, spec, slot, 45.0)  # Friday not listed
+    late = {**spec, "every_h": 23, "every_mi": 58, "weekdays": [3]}
+    th_2358 = datetime(2026, 12, 17, 23, 58, tzinfo=zi).timestamp()
+    assert wall_schedule_should_fire(th_2358 + 180, late, 0.0, 45.0)  # Friday 00:01, Thursday's slot
+    once = {"v": 1, "tz": "America/New_York", "kind": "once", "once_y": 2026, "once_mo": 12,
+            "once_d": 17, "once_h": 14, "once_mi": 30}
+    assert wall_schedule_should_fire(slot + 90, once, 0.0, 45.0)
+    assert not wall_once_expired(once, slot + 90)
+
+
 def test_wall_once_expired_after_slot() -> None:
     tz = "America/Bogota"
     spec = {
@@ -62,8 +82,8 @@ def test_wall_once_expired_after_slot() -> None:
         "once_mi": 0,
     }
     zi = ZoneInfo(tz)
-    after = datetime(2026, 5, 13, 10, 5, 0, tzinfo=zi).timestamp()
-    assert wall_once_expired(spec, after)
+    assert not wall_once_expired(spec, datetime(2026, 5, 13, 10, 5, 0, tzinfo=zi).timestamp())  # grace
+    assert wall_once_expired(spec, datetime(2026, 5, 13, 10, 10, 0, tzinfo=zi).timestamp())
 
 
 def test_execute_goals_timestamp_every_writes_spec(tmp_path: Path) -> None:
